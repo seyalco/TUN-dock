@@ -11,7 +11,7 @@
 </div>
 
 <p align="center">
-  <img src="https://github.com/seyalco/TUN-dock/releases/download/media/tundock-main.png" alt="Tundock window showing verified proxy metrics and prepared apps" width="760" />
+  <img src="https://raw.githubusercontent.com/seyalco/TUN-dock/media/tundock-main.png" alt="Tundock window showing verified proxy metrics and prepared apps" width="760" />
 </p>
 
 Tundock gives selected desktop apps, Flatpaks, and shell commands their own private Linux network namespace and `sing-box` virtual `TUN` device (`tundock0`). Your system-wide routing table stays untouched, programs stay isolated even if the proxy stops, and new connections can switch live between your proxy (such as [VPN Dock](https://github.com/seyalco/VPN-dock)) and Direct access.
