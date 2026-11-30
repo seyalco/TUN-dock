@@ -12,7 +12,7 @@ install -d "$staging/$name"/{tundock,tests,packaging/portable,docs}
 cp -- "$root"/{LICENSE,README.md,THIRD-PARTY-NOTICES,run-tundock,install.sh} "$staging/$name/"
 cp -- "$root"/tundock/*.py "$root"/tundock/{style.css,tundock.png} "$staging/$name/tundock/"
 cp -- "$root"/tests/*.py "$staging/$name/tests/"
-cp -- "$root"/packaging/{make-release.sh,make-portable.sh,io.github.tundock.Tundock.desktop.in} "$staging/$name/packaging/"
+cp -- "$root"/packaging/{make-release.sh,make-portable.sh,make-packages.py,io.github.tundock.Tundock.desktop.in} "$staging/$name/packaging/"
 cp -- "$root/packaging/portable/launcher.go" "$staging/$name/packaging/portable/"
 cp -- "$root/docs/upgrade-0.2.md" "$staging/$name/docs/"
 tar -C "$staging" -czf "$output/$name.tar.gz" "$name"

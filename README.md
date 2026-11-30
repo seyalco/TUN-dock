@@ -1,106 +1,127 @@
+<div align="center">
+
 # Tundock
 
-Tundock is a native Linux desktop app for running a selected program and its children through a per-app TUN interface. It is built with GTK 4, libadwaita, Python, and sing-box.
+**Route individual Linux apps and Flatpaks through a private `TUN` tunnel — switchable between Proxy and Direct without restarting the app.**
 
-## Run the portable executable
+[![Linux](https://img.shields.io/badge/Platform-Linux%20x86__64-2ea44f?style=flat-square&logo=linux&logoColor=white)](https://github.com/seyalco/TUN-dock/releases)
+[![Release](https://img.shields.io/github/v/release/seyalco/TUN-dock?style=flat-square&label=Latest%20Release)](https://github.com/seyalco/TUN-dock/releases/latest)
+[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 
-Open the executable for your architecture from your file manager or run it in a terminal. If the file manager removed the executable permission on download, mark it executable in Properties or use:
+</div>
 
-```sh
-chmod +x Tundock-1.5.1-linux-x86_64
-./Tundock-1.5.1-linux-x86_64
+<p align="center">
+  <img src="https://github.com/seyalco/TUN-dock/releases/download/media/tundock-main.png" alt="Tundock window showing verified proxy metrics and prepared apps" width="760" />
+</p>
+
+Tundock gives selected desktop apps, Flatpaks, and shell commands their own private Linux network namespace and `sing-box` virtual `TUN` device (`tundock0`). Your system-wide routing table stays untouched, programs stay isolated even if the proxy stops, and new connections can switch live between your proxy (such as [VPN Dock](https://github.com/seyalco/VPN-dock)) and Direct access.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    App["Selected Apps & Commands<br/>(Firefox · Carburetor · CLI)"] --> NS["Private Network Namespace<br/>+ Virtual TUN (tundock0)"]
+    NS --> Engine["sing-box Engine<br/>(TCP · Verified UDP · DoH DNS)"]
+    Engine --> Route{"Use upstream proxy"}
+    Route -->|"ON"| Upstream["SOCKS5 / HTTP(S) Proxy<br/>(e.g. VPN Dock 127.0.0.1:1089)"]
+    Route -->|"OFF"| Direct["Direct Host Access<br/>(Live Route Switch)"]
 ```
 
-The Linux x86-64 release executable includes sing-box 1.14.4 with Clash API support. The desktop and Linux dependencies below still apply. Tundock keeps saved presets and proxy bookmarks in `${XDG_CONFIG_HOME:-$HOME/.config}/tundock`.
+---
 
-Enter a proxy and select **Test connection** to check connectivity and protocol support. Use **Installed apps**, **Browse**, or **Add to list** to prepare programs. **Start Session** creates a private namespace and TUN. The **Run** button on each row launches that item and its children into that network. **Stop Session** takes those programs offline and leaves their windows and processes running. Each program’s **Stop** button closes that program. Use **Save preset** to keep a program and its settings across restarts.
+## Download & Install
 
-While the session is stopped, you can edit the proxy address and settings. **Start Session** reattaches the tunnel to the retained namespace so the apps can open fresh connections. Connections that were interrupted by Stop may need to reconnect. Tundock releases the namespace after the session is stopped and the last program exits.
+Download the package for your distribution from the [**Releases page**](https://github.com/seyalco/TUN-dock/releases/latest) (all packages already include `sing-box` `1.14.4` with Clash API support):
 
-When closing the main window with programs running, **Keep running** hides Tundock. Open it again from the same launcher to manage those programs. **Stop and quit** closes the programs and ends Tundock. Independent instances started with `--new-instance` can keep their own windows open for management.
+| Distribution | File to download | Install & run |
+| :--- | :--- | :--- |
+| **Debian / Ubuntu / Linux Mint** | `tundock_1.5.2-1_amd64.deb` | `sudo apt install ./tundock_1.5.2-1_amd64.deb` *(adds to app menu)* |
+| **Fedora / RHEL / openSUSE** | `tundock-1.5.2-1.x86_64.rpm` | `sudo dnf install ./tundock-1.5.2-1.x86_64.rpm` *(adds to app menu)* |
+| **Any Linux x86-64 (Portable)** | `Tundock-1.5.2-linux-x86_64` | `chmod +x Tundock-1.5.2-linux-x86_64 && ./Tundock-1.5.2-linux-x86_64` |
 
-### Switch to direct access
+---
 
-Turn off **Use upstream proxy** to send new connections directly through the host’s network while the session and its programs keep running. Turn it back on to use the configured proxy. Connections already open keep their original route until they close. DNS for new lookups follows the selected route. You can start in direct mode with an empty proxy field. Stop and start the session to apply a different upstream address or IPv6 policy.
+## Quick Start
 
-Pass `--new-instance` to open an independent Tundock process with its own namespace and TUN interface.
+1. **Set & test your proxy** — Enter a `socks5://`, `http://`, or `https://` proxy address (e.g., `socks5://127.0.0.1:1089` from VPN Dock) and click **Test connection** to verify TUN, HTTPS, Encrypted DNS, UDP, and IPv6 support.
+2. **Prepare applications** — Add apps with **Installed apps**, **Browse**, or **Add Command**. Standard **Flatpak** applications work automatically inside the private network namespace.
+3. **Start Session & Run** — Click **Start Session** to create the private `TUN`, then click **Run** next to any prepared app.
+4. **Live switch & exit checks** — Toggle **Use upstream proxy** off/on at any time to switch new connections cleanly between Proxy and Direct while apps stay open, and use **Check exit IP** under **Sessions** to verify active egress.
 
-### Use VPN Dock as an upstream
+### Everyday Features
 
-Start [VPN Dock](https://github.com/seyalco/VPN-dock) independently. Once it shows **Ready**, enter its SOCKS5 or HTTP CONNECT localhost address in Tundock’s proxy field and start the session.
+- **Pair with VPN Dock**: Start [VPN Dock](https://github.com/seyalco/VPN-dock) until it shows **Ready**, enter its `socks5://127.0.0.1:1089` address in Tundock, and route only your chosen apps through that isolated VPN.
+- **Stop vs. Quit cleanly**: **Stop Session** takes tunneled apps offline (leaving their processes open so they never leak onto your host network) until you click **Start Session** again. Closing the window with apps running offers **Keep running** (background tray/management) or **Stop and quit**. Pass `--new-instance` to run multiple independent Tundock windows.
+- **Saved proxies & presets**: Save addresses independently with **Save proxy**, or store full app + proxy + DNS/UDP/IPv6 configurations with **Save preset** (proxy credentials stay in memory only and are never written to disk).
+- **Single-instance apps**: Close existing host windows of browsers (or similar single-instance apps) before launching them with **Run** so they don't hand off new tabs to the non-tunneled host process.
 
-### Run a terminal command
+---
 
-Select **Add Command** beside **Browse**. Enter a Bash command, including pipes or redirections if needed. Use **Run command** while the session is active, or add it to the list and use its play button later. Commands run noninteractively, with the chosen working folder and the session’s private TUN. Standard output and errors appear in **Sessions** when capture is on. Command text stays in the window unless you explicitly save it elsewhere.
+## Technical Details & Developing
 
-### Save and reuse proxy addresses
-
-Use **Save proxy** to name the current address. Open **Saved proxies** to select it for the next session or remove it with the delete button. Only the name and address are stored. Applying a bookmark clears proxy sign-in fields. **Save preset** remains available for storing a program together with its session settings.
-
-### Inspect application output
-
-Open the program’s log from its row or expand its entry under **Sessions**. Each drawer holds up to 500 lines in memory. Clear **Enable Logging** in the app menu to pause collection across all sessions. Tundock discards subprocess output while capture is off. Previously captured lines stay visible. Programs manage their own log files independently.
-
-**Check exit IP** performs an HTTPS request to Cloudflare from that running session. This measures the session's tunnel egress. Use the same drawer's `Proxy` outbound lines to see connections going to the configured upstream. Programs with their own application-level proxy can still make an additional proxy hop.
-
-Tundock detects an existing copy of common browsers and directly matched executables. To put an already open program in TUN, quit it and launch it via its play button. A running process and its existing sockets cannot be moved into this rootless network namespace from the outside. A program that reuses an existing copy through its own desktop services may exit quickly, which Tundock marks as a possible handoff. Launch the actual program executable rather than a desktop URL, terminal-only menu entry, or a command that hands execution back to the host. Standard Flatpak application entries inherit the session network. A standard self-activation entry that uses `gapplication launch` is started through the Flatpak’s default command inside the private session. Desktop portals may still be limited by the session's integration settings.
-
-### Host requirements
-
-Python 3.10+, GTK 4, libadwaita 1.2+, PyGObject, bubblewrap, util-linux (`nsenter`), iproute2 and an accessible `/dev/net/tun` are needed. Linux must allow unprivileged user namespaces. The Linux x86-64 portable build has been tested on Fedora 44 KDE.
-
-On Fedora, the desktop and networking tools are provided by `python3-gobject gtk4 libadwaita bubblewrap util-linux iproute`. The executable's `--check-runtime` checks the host tools and the engine without opening a window. Use the in-app test to verify that the current account can create a working TUN.
-
-From the extracted source package, run `./install.sh --use-portable /absolute/path/to/Tundock` to register the executable and its icon in your application menu. Keep the executable at a stable path. Tundock follows the desktop’s light or dark appearance setting.
-
-## Proxy addresses and capabilities
+<details>
+<summary><strong>Proxy Capabilities, DNS, UDP & IPv6 Matrix</strong></summary>
 
 | Setting | Behavior |
-| --- | --- |
-| `socks5://127.0.0.1:8083` | SOCKS5. User and password authentication is optional. A bare `host:port` uses SOCKS5. |
-| `http://host:port` or `https://host:port` | HTTP CONNECT. HTTPS verifies the proxy certificate. CONNECT carries TCP. |
-| DNS | Port 53 requests are intercepted in the private namespace. Tundock sends DoH through the selected proxy to Cloudflare, Google, or Quad9. |
-| UDP | Automatic uses UDP only after an end-to-end NTP response. A proxy may accept UDP but block the probe's destination or port. **Allow** can be used with a known SOCKS5 configuration. HTTP CONNECT always blocks UDP. |
-| IPv6 | Automatic enables IPv6 only after an IPv6 HTTPS response through the tunnel. IPv6 loopback remains available in either mode. |
-| Authentication | Proxy credentials can be entered under **Connection options**. Presets omit them. The engine receives its configuration in a RAM-backed file, so proxy credentials are kept off disk. |
+| :--- | :--- |
+| `socks5://host:port` | SOCKS5 (optional username/password in **Connection options**). Bare `host:port` defaults to SOCKS5. |
+| `http://host:port` · `https://host:port` | HTTP CONNECT (HTTPS verifies TLS certificates). Carries TCP only (`UDP` blocked). |
+| **Encrypted DNS** | UDP/TCP port 53 requests inside the namespace are hijacked and forwarded via DNS-over-HTTPS (`Cloudflare`, `Google`, or `Quad9`) through the active route. |
+| **UDP** | **Automatic** enables UDP only after an end-to-end NTP check passes over SOCKS5; **Allow** forces UDP for SOCKS5; HTTP(S) CONNECT always blocks UDP. |
+| **IPv6** | **Automatic** enables global IPv6 routing only after an IPv6 HTTPS probe succeeds; loopback IPv6 remains available. |
 
-The connection test sends HTTPS and, when supported, an NTP request to Cloudflare. The DNS check sends a wire query to the TUN resolver, which forwards it to your selected DoH provider. The tests show what was verified. Results can vary by destination, protocol, and proxy. The proxy endpoint hostname itself is resolved by the host as needed to establish the upstream connection. Use a literal IP for the upstream endpoint when that lookup matters.
+</details>
 
-## Isolation and compatibility
+<details>
+<summary><strong>Isolation Model, Host Requirements & Portable Menu Setup</strong></summary>
 
-- Each session uses a separate Linux network namespace with its own loopback and TUN. Programs enter it when launched through Tundock. Stopping or losing the engine leaves the programs running with private loopback access. Their external connections remain offline until the tunnel starts again. When upstream mode is selected, direct access requires an explicit switch.
-- **Share desktop services** allows the program to use the desktop session bus for portals and sign-in. Some programs depend on those services. Work delegated to host applications and services runs outside the tunnel.
-- Close any copy of a single-instance program before launching it. A program may otherwise hand the request to an existing host process, for example via its own Unix socket. Sandboxed packages, helper daemons and programs that require elevated privileges may need their own integration.
-- Tundock is for running trusted applications with isolated IP routing. It shares your filesystem and display session with the program. It is not a security sandbox for software you don't trust.
+- **Network-only isolation**: Tundock creates an isolated Linux network namespace with its own loopback and `TUN` (`tundock0`), plus isolated `/etc/resolv.conf` and D-Bus blocking (unless **Share desktop services** is enabled for desktop sign-ins/portals). Programs share your host filesystem and display — Tundock is for per-app routing of trusted apps, not sandboxing untrusted software.
+- **Flatpak launchers**: `flatpak run` entries (including D-Bus `gapplication launch` desktop entries) are rewritten to inherit the private session network via `--share=network`.
+- **Host requirements**: Python 3.10+, GTK 4, libadwaita 1.2+, PyGObject, `bubblewrap`, `util-linux` (`nsenter`), `iproute2`, `/dev/net/tun`, and unprivileged user namespaces. On Fedora:
+  `sudo dnf install python3-gobject gtk4 libadwaita bubblewrap util-linux iproute`
+- **Portable menu registration**: From a source checkout, run `./install.sh --use-portable /absolute/path/to/Tundock` to add the portable binary and icon to your app menu.
 
-## Develop and package
+</details>
 
-From a source checkout, `./run-tundock` opens the app. For source runs, install sing-box 1.14 or later with Clash API support using the [upstream package instructions](https://sing-box.sagernet.org/installation/package-manager/) or extract the executable for your architecture from an [official sing-box release](https://github.com/SagerNet/sing-box/releases). From the extracted directory, use `install -Dm755 ./sing-box "$HOME/.local/bin/sing-box"`. Run `sing-box version` and check for `with_clash_api` in the tags. If `~/.local/bin` is outside your shell’s `PATH`, run `~/.local/bin/sing-box version`.
+<details>
+<summary><strong>Develop, Build Packages & Run Tests</strong></summary>
 
-The published portable uses its embedded copy. Source runs and portable builds without an embedded engine check the following locations in order.
+Run `./run-tundock` from a source checkout (requires `sing-box` 1.14+ with `with_clash_api` in tags, e.g. at `~/.local/bin/sing-box`). Engine resolution order:
 
-1. The explicit `TUNDOCK_SING_BOX` override, when set.
-2. `bin/sing-box` beside the launcher, followed by `sing-box` in the same directory. For a source run, these paths are relative to the checkout.
-3. `${XDG_DATA_HOME:-$HOME/.local/share}/tundock/bin/sing-box`, then `~/.local/bin/sing-box`.
-4. `sing-box` on `$PATH`.
+1. `TUNDOCK_SING_BOX` environment variable
+2. `bin/sing-box` or `sing-box` next to the launcher / checkout
+3. `${XDG_DATA_HOME:-$HOME/.local/share}/tundock/bin/sing-box`, then `~/.local/bin/sing-box`
+4. `sing-box` on `$PATH`
 
-Use `./run-tundock --check-runtime` to check the setup. Go and Python are used to build the portable executable.
+Check runtime readiness, run unit/integration tests, and build packages:
 
 ```sh
-/usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+./run-tundock --check-runtime
+/usr/bin/python3 -m unittest discover -s tests -p 'test_*.py' -v
 TUNDOCK_SING_BOX=/path/to/sing-box /usr/bin/python3 tests/integration.py
-./packaging/make-portable.sh /tmp/Tundock-1.5.1-linux-x86_64
-./packaging/make-release.sh /tmp
+
+# Build single-file portable + .deb + .rpm
+./packaging/make-portable.sh --engine /path/to/sing-box --engine-license /path/to/LICENSE \
+  --engine-source https://github.com/SagerNet/sing-box/tree/v1.14.4 /tmp/Tundock-1.5.2-linux-x86_64
+/usr/bin/python3 packaging/make-packages.py --engine /path/to/sing-box --engine-license /path/to/LICENSE \
+  --engine-source https://github.com/SagerNet/sing-box/tree/v1.14.4 --output-dir /tmp
 ```
 
-The example above builds a portable that uses an external engine. To include your own engine, pass `--engine FILE --engine-license FILE --engine-source HTTPS_URL` before the output path. The builder writes a companion SHA-256 file. The source archive includes the launcher source and desktop registration files.
+</details>
 
-The integration test uses local echo services and isolated proxies to exercise TCP, UDP, IPv6, loopback, HTTP CONNECT, engine loss, and reattaching running apps to a different upstream in the same namespace.
-
-## License
-
-Tundock is licensed under GPL-3.0-or-later. The portable includes sing-box by SagerNet, licensed under GPL-3.0-or-later with the additional terms in its upstream license notice. Run the portable with `--portable-notices` to see the licenses and link to the matching engine source. [Tundock license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES) · [Release downloads and corresponding source](https://github.com/seyalco/TUN-dock/releases)
+---
 
 ## راهنمای سریع
 
-فایل اجرایی را باز کن. با **Installed apps** یا **Browse** برنامه را به فهرست اضافه کن. ابتدا **Start Session** و سپس فلش اجرای همان برنامه را بزن. برای اتصال مستقیم، **Use upstream proxy** را خاموش کن. نشست و برنامه‌ها باز می‌مانند و اتصال‌های تازه از مسیر مستقیم برقرار می‌شوند. گزینهٔ **Share desktop services** در تنظیمات اتصال قرار دارد.
+۱. بستهٔ `.rpm` (فدورا)، `.deb` (اوبونتو/دبیان) یا نسخهٔ قابل‌حمل را از [صفحهٔ Release](https://github.com/seyalco/TUN-dock/releases/latest) نصب یا اجرا کنید.
+۲. آدرس پروکسی را وارد کنید (مثلاً خروجی `socks5://127.0.0.1:1089` از **VPN Dock**) و با **Test connection** آن را بسنجید.
+۳. با **Installed apps** یا **Browse** برنامه‌های دلخواه (حتی اپ‌های Flatpak مثل Carburetor) را به فهرست اضافه کنید.
+۴. **Start Session** و سپس **Run** کنار هر برنامه را بزنید. برای رفتن به اتصال مستقیم بدون بستن برنامه‌ها، کلید **Use upstream proxy** را خاموش کنید.
+
+---
+
+## License
+
+Tundock is licensed under [GPL-3.0-or-later](LICENSE). Portable and binary packages bundle `sing-box` by SagerNet under GPL-3.0-or-later with upstream additional terms — run with `--portable-notices` to view full license notices and matching engine source links. · [Third-party notices](THIRD-PARTY-NOTICES) · [Releases](https://github.com/seyalco/TUN-dock/releases)

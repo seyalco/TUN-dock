@@ -1,0 +1,146 @@
+name: Build and Publish Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.5.2); defaults to v<__version__>"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  SING_BOX_VERSION: "1.14.4"
+
+jobs:
+  release:
+    name: Build Linux packages (.deb, .rpm, portable)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install GTK4, libadwaita, and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3-gi \
+            gir1.2-gtk-4.0 \
+            gir1.2-adw-1 \
+            gir1.2-gdkpixbuf-2.0 \
+            desktop-file-utils \
+            rpm
+
+      - name: Set up Go for portable launcher
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Resolve version and verify release tag
+        id: meta
+        run: |
+          VERSION=$(/usr/bin/python3 -B -c 'from tundock import __version__; print(__version__)')
+          EXPECTED_TAG="v${VERSION}"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [ "${TAG}" != "${EXPECTED_TAG}" ]; then
+              echo "Tag ${TAG} does not match tundock.__version__ (${VERSION})" >&2
+              exit 1
+            fi
+          else
+            TAG="${{ inputs.tag }}"
+            TAG="${TAG:-$EXPECTED_TAG}"
+            if [ "${TAG}" != "${EXPECTED_TAG}" ]; then
+              echo "Input tag ${TAG} does not match tundock.__version__ (${VERSION})" >&2
+              exit 1
+            fi
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Download and verify official sing-box engine
+        run: |
+          mkdir -p engine dist
+          curl -fsSL -o sing-box.tar.gz \
+            "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-amd64.tar.gz"
+          tar -xzf sing-box.tar.gz
+          SB_DIR="sing-box-${SING_BOX_VERSION}-linux-amd64"
+          install -m755 "${SB_DIR}/sing-box" engine/sing-box
+          if [ -s "${SB_DIR}/LICENSE" ]; then
+            install -m644 "${SB_DIR}/LICENSE" engine/LICENSE
+          else
+            curl -fsSL -o engine/LICENSE \
+              "https://raw.githubusercontent.com/SagerNet/sing-box/v${SING_BOX_VERSION}/LICENSE"
+          fi
+          ./engine/sing-box version
+          ./engine/sing-box version | grep -q "sing-box version ${SING_BOX_VERSION}"
+          ./engine/sing-box version | grep -q "with_clash_api"
+
+      - name: Build portable executable
+        run: |
+          ./packaging/make-portable.sh \
+            --engine engine/sing-box \
+            --engine-license engine/LICENSE \
+            --engine-source "https://github.com/SagerNet/sing-box/tree/v${SING_BOX_VERSION}" \
+            "dist/Tundock-${{ steps.meta.outputs.version }}-linux-x86_64"
+          rm -f dist/*.sha256
+
+      - name: Build .deb and .rpm packages
+        run: |
+          /usr/bin/python3 packaging/make-packages.py \
+            --engine engine/sing-box \
+            --engine-license engine/LICENSE \
+            --engine-source "https://github.com/SagerNet/sing-box/tree/v${SING_BOX_VERSION}" \
+            dist
+
+      - name: Verify release artifacts
+        run: |
+          ls -la dist
+          test "$(ls -1 dist | wc -l)" -eq 3
+          dpkg-deb --info "dist/tundock_${{ steps.meta.outputs.version }}-1_amd64.deb"
+          dpkg-deb --contents "dist/tundock_${{ steps.meta.outputs.version }}-1_amd64.deb"
+          rpm -qp --info "dist/tundock-${{ steps.meta.outputs.version }}-1.x86_64.rpm"
+          rpm -qpl "dist/tundock-${{ steps.meta.outputs.version }}-1.x86_64.rpm"
+          "dist/Tundock-${{ steps.meta.outputs.version }}-linux-x86_64" --version
+          "dist/Tundock-${{ steps.meta.outputs.version }}-linux-x86_64" --portable-notices | head -n 5
+
+      - name: Generate release notes
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          cat > release-notes.md <<EOF
+          ## Tundock ${VER}
+
+          ### Which file should I download?
+
+          All three packages already bundle **sing-box ${SING_BOX_VERSION}** (with Clash API support).
+
+          | Distribution | File | How to install |
+          | :--- | :--- | :--- |
+          | **Debian / Ubuntu / Mint** | \`tundock_${VER}-1_amd64.deb\` | \`sudo apt install ./tundock_${VER}-1_amd64.deb\` *(adds to app menu)* |
+          | **Fedora / RHEL / openSUSE** | \`tundock-${VER}-1.x86_64.rpm\` | \`sudo dnf install ./tundock-${VER}-1.x86_64.rpm\` *(adds to app menu)* |
+          | **Any Linux x86-64 (Portable)** | \`Tundock-${VER}-linux-x86_64\` | \`chmod +x Tundock-${VER}-linux-x86_64 && ./Tundock-${VER}-linux-x86_64\` |
+
+          ### Bundled Engine Source
+          - Matching \`sing-box\` \`v${SING_BOX_VERSION}\` source: https://github.com/SagerNet/sing-box/tree/v${SING_BOX_VERSION}
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.version }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "Tundock ${VER}" --notes-file release-notes.md
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* --target "${GITHUB_SHA}" --title "Tundock ${VER}" --notes-file release-notes.md
+          fi
