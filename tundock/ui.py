@@ -731,7 +731,7 @@ class Window(Adw.ApplicationWindow):
                 active = False
                 while not service.stop.is_set():
                     try:
-                        operation, settings = service.commands.get(timeout=0.2)
+                        operation, settings = service.commands.get(timeout=0.5)
                     except Empty:
                         if not active or (tunnel.engine is not None and tunnel.engine.poll() is None):
                             continue
@@ -1056,7 +1056,7 @@ class Window(Adw.ApplicationWindow):
                 try:
                     GLib.idle_add(self._running, session_id, service, process)
                     started = time.monotonic()
-                    while process.poll() is None and not session.stop.wait(0.2) and not service.stop.is_set():
+                    while process.poll() is None and not session.stop.wait(0.5) and not service.stop.is_set():
                         pass
                     exit_code = process.returncode
                     if session.stop.is_set() or service.stop.is_set():

@@ -29,6 +29,10 @@ from .proxy_export import ProxyExport
 ROOT = Path(__file__).resolve().parent
 DEVICE = "tundock0"
 DNS_ADDRESS = "172.30.88.2"
+TCP_ONLY_MTU = 9000
+UDP_SAFE_MTU = 1280
+UNROUTABLE_CIDRS = ("224.0.0.0/4", "255.255.255.255/32", "169.254.0.0/16", "ff00::/8", "fe80::/10")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 RESOLVERS = {
     "Cloudflare": ("1.1.1.1", "cloudflare-dns.com"),
     "Google": ("8.8.8.8", "dns.google"),
@@ -251,9 +255,12 @@ def engine_config(proxy, options, holder, udp, ipv6, *, log_level="fatal", devic
         dns["servers"][0]["detour"] = egress
     if not ipv6:
         dns["strategy"] = "ipv4_only"
-    rules = [{"port": 53, "action": "hijack-dns"}]
+    rules = [
+        {"port": 53, "action": "hijack-dns"},
+        {"ip_cidr": list(UNROUTABLE_CIDRS), "action": "reject", "method": "drop"},
+    ]
     if options.udp == "Block" or (not controller and not udp):
-        rules.append({"network": "udp", "action": "reject"})
+        rules.append({"network": "udp", "action": "reject", "method": "default"})
     config = {
         "log": {"level": log_level, "disabled": False},
         "network_namespaces": [
@@ -266,7 +273,8 @@ def engine_config(proxy, options, holder, udp, ipv6, *, log_level="fatal", devic
             "netns": "app",
             "interface_name": device,
             "address": addresses,
-            "mtu": 1400,
+            "stack": "gvisor",
+            "mtu": UDP_SAFE_MTU if udp else TCP_ONLY_MTU,
             "auto_route": True,
             "strict_route": True,
             "dns_mode": "disabled",
@@ -362,6 +370,25 @@ class Tunnel:
         self._engine_tail = deque(maxlen=12)
         self._app_tail = deque(maxlen=8)
         self._exit_check_lock = threading.Lock()
+        self._compile_redactions()
+
+    def _compile_redactions(self):
+        credentials = (self.proxy.username, self.proxy.password) if self.proxy else ()
+        plain = []
+        short = []
+        for secret in credentials:
+            if not secret:
+                continue
+            for value in dict.fromkeys((secret, quote(secret, safe=""))):
+                if len(value) >= 3:
+                    plain.append(value)
+                else:
+                    short.append(value)
+        self._plain_secrets = tuple(sorted(dict.fromkeys(plain), key=len, reverse=True))
+        self._short_secret_res = tuple(
+            re.compile(r"(?<!\w)" + re.escape(value) + r"(?!\w)")
+            for value in dict.fromkeys(short)
+        )
 
     def _capture_allowed(self):
         return self.capture_enabled is None or self.capture_enabled()
@@ -371,18 +398,16 @@ class Tunnel:
             self.output(source, line)
 
     def _safe_line(self, data):
-        line = data.decode(errors="replace")
-        line = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))", "", line)
-        line = "".join(char for char in line if char == "\t" or char.isprintable()).strip()
-        credentials = (self.proxy.username, self.proxy.password) if self.proxy else ()
-        for secret in credentials:
-            if not secret:
-                continue
-            for value in {secret, quote(secret, safe="")}:
-                if len(value) >= 3:
-                    line = line.replace(value, "[redacted]")
-                else:
-                    line = re.sub(r"(?<!\w)" + re.escape(value) + r"(?!\w)", "[redacted]", line)
+        line = data.decode(errors="replace").rstrip("\r\n")
+        if "\x1b" in line:
+            line = _ANSI_ESCAPE_RE.sub("", line)
+        if not line.isprintable():
+            line = "".join(char for char in line if char == "\t" or char.isprintable())
+        line = line.strip()
+        for value in self._plain_secrets:
+            line = line.replace(value, "[redacted]")
+        for pattern in self._short_secret_res:
+            line = pattern.sub("[redacted]", line)
         return line
 
     def _drain(self, pipe, source, tail=None, *, output=None, capture_enabled=None):
@@ -430,6 +455,7 @@ class Tunnel:
             self.proxy, self.options = proxy, options
             self.udp, self.ipv6 = udp, ipv6
             self.direct = proxy is None or initial_direct
+            self._compile_redactions()
             if output is not None:
                 self.output = output
             if capture_enabled is not None:
@@ -776,7 +802,10 @@ class Tunnel:
             require_active(stop)
             if self.engine is None or self.engine.poll() is not None:
                 raise TunnelError("The proxy engine stopped. The isolated network is offline.")
-            time.sleep(0.2)
+            if stop is not None:
+                stop.wait(0.25)
+            else:
+                time.sleep(0.25)
         return self.app.returncode
 
 

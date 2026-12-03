@@ -8,7 +8,7 @@ import termios
 
 
 LINE_LIMIT = 4096
-IDLE_POLL_MS = 20
+IDLE_POLL_MS = 100
 
 
 def _discard_queued(source, sink):
@@ -74,7 +74,7 @@ def capture_lines(pipe, enabled):
                 try:
                     block = os.read(fd, LINE_LIMIT)
                 except BlockingIOError:
-                    poller.poll(IDLE_POLL_MS)
+                    poller.poll()
                     continue
                 if not is_enabled():
                     discarded = bool(block) or bool(fragment) or skip_fragment

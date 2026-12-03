@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tundock.capture import capture_lines
 from tundock.core import (
-    Options, Proxy, Report, Result, SingBoxUnavailable, Tunnel, TunnelError, engine_config,
-    network_modes, sing_box_path,
+    TCP_ONLY_MTU, UDP_SAFE_MTU, UNROUTABLE_CIDRS, Options, Proxy, Report, Result, SingBoxUnavailable, Tunnel,
+    TunnelError, engine_config, network_modes, sing_box_path,
 )
 from tundock.launchcheck import delegation, flatpak_target, private_flatpak_args
 
@@ -93,11 +94,41 @@ class ProxyTests(unittest.TestCase):
             with self.subTest(address=address):
                 proxy = Proxy.parse(address)
                 config = engine_config(proxy, Options(), "/tmp/holder.pid", False, False)
-                self.assertEqual(config["inbounds"][0]["netns"], "app")
-                self.assertTrue(config["inbounds"][0]["auto_route"])
+                inbound = config["inbounds"][0]
+                self.assertEqual(inbound["netns"], "app")
+                self.assertTrue(inbound["auto_route"])
+                self.assertEqual(inbound["stack"], "gvisor")
+                self.assertEqual(inbound["mtu"], TCP_ONLY_MTU)
                 self.assertEqual(config["outbounds"][0]["tag"], config["route"]["final"])
                 self.assertEqual(config["dns"]["servers"][0]["detour"], config["route"]["final"])
                 self.assertEqual(len(config["outbounds"]), 1)
+                self.assertEqual(config["route"]["rules"][0], {"port": 53, "action": "hijack-dns"})
+                self.assertEqual(
+                    config["route"]["rules"][1],
+                    {"ip_cidr": list(UNROUTABLE_CIDRS), "action": "reject", "method": "drop"},
+                )
+                self.assertEqual(
+                    config["route"]["rules"][2],
+                    {"network": "udp", "action": "reject", "method": "default"},
+                )
+
+    def test_udp_mode_uses_safe_mtu_and_selector_drops_unroutable_cidrs(self):
+        proxy = Proxy.parse("127.0.0.1:1080")
+        udp_config = engine_config(proxy, Options(udp="Allow"), "/tmp/holder.pid", True, False,
+                                   controller=("127.0.0.1:9090", "secret"))
+        self.assertEqual(udp_config["inbounds"][0]["stack"], "gvisor")
+        self.assertEqual(udp_config["inbounds"][0]["mtu"], UDP_SAFE_MTU)
+        self.assertEqual(
+            udp_config["route"]["rules"],
+            [
+                {"port": 53, "action": "hijack-dns"},
+                {"ip_cidr": list(UNROUTABLE_CIDRS), "action": "reject", "method": "drop"},
+            ],
+        )
+        blocked_config = engine_config(proxy, Options(udp="Block"), "/tmp/holder.pid", False, False,
+                                       controller=("127.0.0.1:9090", "secret"))
+        self.assertEqual(blocked_config["route"]["rules"][-1],
+                         {"network": "udp", "action": "reject", "method": "default"})
 
 
 class LaunchTests(unittest.TestCase):
@@ -153,6 +184,53 @@ class LaunchTests(unittest.TestCase):
         tunnel = Tunnel(proxy, Options(), udp=False, ipv6=False)
         message = tunnel._safe_line(b"\x1b[31mexample-user s=secret s%3Dsecret\x1b[0m\n")
         self.assertEqual(message, "[redacted] [redacted] [redacted]")
+        self.assertEqual(tunnel._safe_line(b"plain\tindented line\r\n"), "plain\tindented line")
+        self.assertEqual(tunnel._safe_line(b"ctrl\x00char \x07bell\n"), "ctrlchar bell")
+
+        short = Proxy.parse("socks5://u1:x@127.0.0.1:8083")
+        tunnel.configure(short, Options(), udp=False, ipv6=False)
+        self.assertEqual(tunnel._safe_line(b"user u1 x axis\n"), "user [redacted] [redacted] axis")
+        self.assertEqual(tunnel._safe_line(b"example-user\n"), "example-user")
+
+    def test_capture_lines_blocks_cleanly_while_idle_and_discards_when_paused(self):
+        import threading
+        import time
+
+        read_fd, write_fd = os.pipe()
+        reader_pipe = os.fdopen(read_fd, "rb")
+        enabled = threading.Event()
+        enabled.set()
+        lines = []
+        done = threading.Event()
+
+        def consume():
+            try:
+                with reader_pipe:
+                    lines.extend(capture_lines(reader_pipe, enabled))
+            finally:
+                done.set()
+
+        worker = threading.Thread(target=consume, daemon=True)
+        worker.start()
+        try:
+            with os.fdopen(write_fd, "wb", buffering=0) as writer:
+                writer.write(b"first-line\n")
+                deadline = time.monotonic() + 2
+                while not lines and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertEqual(lines, [b"first-line\n"])
+                # Remain idle briefly while blocking on poll(), then pause -> discard -> resume -> EOF.
+                time.sleep(0.05)
+                enabled.clear()
+                writer.write(b"dropped-while-paused\n")
+                time.sleep(0.15)
+                enabled.set()
+                time.sleep(0.15)
+                writer.write(b"discarded-lead\nsecond-line\n")
+            self.assertTrue(done.wait(timeout=3))
+            self.assertEqual(lines, [b"first-line\n", b"second-line\n"])
+        finally:
+            worker.join(timeout=1)
 
 
 if __name__ == "__main__":

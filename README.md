@@ -37,9 +37,9 @@ Download the package for your distribution from the [**Releases page**](https://
 
 | Distribution | File to download | Install & run |
 | :--- | :--- | :--- |
-| **Debian / Ubuntu / Linux Mint** | `tundock_1.5.2-1_amd64.deb` | `sudo apt install ./tundock_1.5.2-1_amd64.deb` *(adds to app menu)* |
-| **Fedora / RHEL / openSUSE** | `tundock-1.5.2-1.x86_64.rpm` | `sudo dnf install ./tundock-1.5.2-1.x86_64.rpm` *(adds to app menu)* |
-| **Any Linux x86-64 (Portable)** | `Tundock-1.5.2-linux-x86_64` | `chmod +x Tundock-1.5.2-linux-x86_64 && ./Tundock-1.5.2-linux-x86_64` |
+| **Debian / Ubuntu / Linux Mint** | `tundock_1.5.3-1_amd64.deb` | `sudo apt install ./tundock_1.5.3-1_amd64.deb` *(adds to app menu)* |
+| **Fedora / RHEL / openSUSE** | `tundock-1.5.3-1.x86_64.rpm` | `sudo dnf install ./tundock-1.5.3-1.x86_64.rpm` *(adds to app menu)* |
+| **Any Linux x86-64 (Portable)** | `Tundock-1.5.3-linux-x86_64` | `chmod +x Tundock-1.5.3-linux-x86_64 && ./Tundock-1.5.3-linux-x86_64` |
 
 ---
 
@@ -104,7 +104,7 @@ TUNDOCK_SING_BOX=/path/to/sing-box /usr/bin/python3 tests/integration.py
 
 # Build single-file portable + .deb + .rpm
 ./packaging/make-portable.sh --engine /path/to/sing-box --engine-license /path/to/LICENSE \
-  --engine-source https://github.com/SagerNet/sing-box/tree/v1.14.4 /tmp/Tundock-1.5.2-linux-x86_64
+  --engine-source https://github.com/SagerNet/sing-box/tree/v1.14.4 /tmp/Tundock-1.5.3-linux-x86_64
 /usr/bin/python3 packaging/make-packages.py --engine /path/to/sing-box --engine-license /path/to/LICENSE \
   --engine-source https://github.com/SagerNet/sing-box/tree/v1.14.4 --output-dir /tmp
 ```
